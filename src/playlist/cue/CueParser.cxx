@@ -231,15 +231,6 @@ CueParser::Feed(std::string_view src) noexcept
 			return;
 		}
 
-		if (type != "WAVE"sv &&
-		    type != "FLAC"sv && /* non-standard */
-		    type != "MP3"sv &&
-		    type != "AIFF"sv) {
-			Commit();
-			state = IGNORE_FILE;
-			return;
-		}
-
 		filename = new_filename;
 
 		if (state == TRACK)
