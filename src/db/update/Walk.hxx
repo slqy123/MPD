@@ -132,7 +132,8 @@ private:
 
 	bool UpdatePlaylistFile(Directory &directory,
 				std::string_view name, std::string_view suffix,
-				const StorageFileInfo &info) noexcept;
+				const StorageFileInfo &info,
+				bool song_file) noexcept;
 
 	bool UpdateRegularFile(Directory &directory,
 			       const char *name, const StorageFileInfo &info) noexcept;

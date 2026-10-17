@@ -228,9 +228,12 @@ UpdateWalk::UpdateRegularFile(Directory &directory,
 	if (HasUtf8CueSibling(storage, directory, name))
 		return false;
 
-	return UpdateSongFile(directory, name, suffix, info) ||
-		UpdateArchiveFile(directory, name, suffix, info) ||
-		UpdatePlaylistFile(directory, name, suffix, info);
+	const bool song_file = UpdateSongFile(directory, name, suffix, info);
+	if (!song_file && UpdateArchiveFile(directory, name, suffix, info))
+		return true;
+
+	return UpdatePlaylistFile(directory, name, suffix, info, song_file) ||
+		song_file;
 }
 
 void

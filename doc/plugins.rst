@@ -1650,6 +1650,16 @@ embcue
 ------
 Reads CUE sheets from the ``CUESHEET`` tag of song files.
 
+.. list-table::
+   :widths: 20 80
+   :header-rows: 1
+
+   * - Setting
+     - Description
+   * - **as_directory yes|no**
+     - Exposes tracks as a virtual directory in the database.  Disabled
+       by default.
+
 m3u
 ---
 Reads :file:`.m3u` playlist files.
@@ -1661,6 +1671,17 @@ Reads extended :file:`.m3u` playlist files.
 flac
 ----
 Reads the cuesheet metablock from a FLAC file.
+
+.. list-table::
+   :widths: 20 80
+   :header-rows: 1
+
+   * - Setting
+     - Description
+   * - **as_directory yes|no**
+     - Exposes tracks as a virtual directory in the database.  Disabled
+       by default.  If also enabled for ``embcue``, this plugin is tried
+       first.
 
 pls
 ---
