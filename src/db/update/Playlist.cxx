@@ -29,7 +29,7 @@ using std::string_view_literals::operator""sv;
 
 inline void
 UpdateWalk::UpdatePlaylistFile(Directory &directory,
-			       SongEnumerator &contents) noexcept
+			       SongEnumerator &contents)
 {
 	unsigned track = 0;
 
@@ -79,7 +79,7 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 	}
 }
 
-inline void
+inline bool
 UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 			       const StorageFileInfo &info,
 			       const PlaylistPlugin &plugin) noexcept
@@ -91,7 +91,7 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 						   DEVICE_PLAYLIST);
 	if (directory == nullptr)
 		/* not modified */
-		return;
+		return true;
 
 	const char *const path = directory->GetPath();
 
@@ -106,18 +106,24 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 		if (!e) {
 			/* unsupported URI? roll back.. */
 			editor.LockDeleteDirectory(directory);
-			return;
+			return false;
 		}
 
 		UpdatePlaylistFile(*directory, *e);
 
-		if (directory->IsEmpty())
+		if (directory->IsEmpty()) {
 			editor.LockDeleteDirectory(directory);
+			return false;
+		}
+
+		modified = true;
+		return true;
 	} catch (...) {
 		FmtError(update_domain,
 			 "Failed to scan playlist {:?}: {}",
 			 path, std::current_exception());
 		editor.LockDeleteDirectory(directory);
+		return false;
 	}
 }
 
@@ -126,12 +132,19 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 			       std::string_view name, std::string_view suffix,
 			       const StorageFileInfo &info) noexcept
 {
-	const auto *const plugin = FindPlaylistPluginBySuffix(suffix);
-	if (plugin == nullptr)
-		return false;
+	bool supported = false;
+	for (const auto &plugin : GetEnabledPlaylistPlugins()) {
+		if (!plugin.SupportsSuffix(suffix))
+			continue;
 
-	if (GetPlaylistPluginAsFolder(*plugin))
-		UpdatePlaylistFile(directory, name, info, *plugin);
+		supported = true;
+		if (GetPlaylistPluginAsFolder(plugin) &&
+		    UpdatePlaylistFile(directory, name, info, plugin))
+			break;
+	}
+
+	if (!supported)
+		return false;
 
 	PlaylistInfo pi(name, info.mtime);
 

@@ -4,6 +4,7 @@
 #include "db/plugins/simple/Directory.hxx"
 #include "decoder/DecoderList.hxx"
 #include "playlist/PlaylistRegistry.hxx"
+#include "playlist/PlaylistPlugin.hxx"
 #include "fs/Traits.hxx"
 
 #include "archive/Features.h" // for ENABLE_ARCHIVE
@@ -43,13 +44,12 @@ HavePlaylistPluginForFilename(std::string_view filename) noexcept
 	if (suffix.empty())
 		return false;
 
-	const auto plugin = FindPlaylistPluginBySuffix(suffix);
-	if (plugin == nullptr)
-		return false;
+	for (const auto &plugin : GetEnabledPlaylistPlugins())
+		if (plugin.SupportsSuffix(suffix) &&
+		    GetPlaylistPluginAsFolder(plugin))
+			return true;
 
-	/* discard the special directory if the user disables the
-	   plugin's "as_directory" setting */
-	return GetPlaylistPluginAsFolder(*plugin);
+	return false;
 }
 
 bool
