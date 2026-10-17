@@ -50,6 +50,8 @@ ToSongEnumerator(const char *uri,
 
 		const FLAC__uint64 start = GetTrackStart(track);
 		const FLAC__uint64 end = GetTrackStart(c.tracks[i + 1]);
+		if (start >= end)
+			continue;
 
 		tail = songs.emplace_after(tail, uri);
 		auto &song = *tail;
