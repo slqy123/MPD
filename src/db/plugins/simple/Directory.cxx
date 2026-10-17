@@ -106,9 +106,15 @@ Directory::LookupTargetSong(std::string_view target) noexcept
 		return parent->LookupTargetSong(target);
 	}
 
-	/* sorry for the const_cast ... */
-	const auto lr = LookupDirectory(target);
-	return lr.directory->FindSong(lr.rest);
+	const auto [path, name] = SplitLast(target, '/');
+	if (name.data() == nullptr)
+		return FindSong(path);
+
+	const auto lr = LookupDirectory(path);
+	if (!lr.rest.empty())
+		return nullptr;
+
+	return lr.directory->FindSong(name);
 }
 
 void
