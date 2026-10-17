@@ -18,6 +18,7 @@
 #include "storage/FileInfo.hxx"
 #include "storage/StorageInterface.hxx"
 #include "fs/Traits.hxx"
+#include "fs/AllocatedPath.hxx"
 #include "uri/Util.hxx"
 #include "Log.hxx"
 
@@ -84,7 +85,7 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 			       const StorageFileInfo &info,
 			       const PlaylistPlugin &plugin) noexcept
 {
-	assert(plugin.open_stream);
+	assert(plugin.open_stream || plugin.open_uri);
 
 	Directory *directory =
 		LockMakeVirtualDirectoryIfModified(parent, name, info,
@@ -99,10 +100,18 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 
 	try {
 		Mutex mutex;
-		auto is = storage.OpenFile(path, mutex);
-		LockWaitReady(*is);
+		std::unique_ptr<SongEnumerator> e;
+		if (plugin.open_stream != nullptr) {
+			auto is = storage.OpenFile(path, mutex);
+			LockWaitReady(*is);
+			e = plugin.open_stream(std::move(is));
+		}
 
-		auto e = plugin.open_stream(std::move(is));
+		if (!e && plugin.open_uri != nullptr) {
+			const auto path_fs = storage.MapFS(path);
+			if (!path_fs.IsNull())
+				e = plugin.open_uri(path_fs.ToUTF8(), mutex);
+		}
 		if (!e) {
 			/* unsupported URI? roll back.. */
 			editor.LockDeleteDirectory(directory);
