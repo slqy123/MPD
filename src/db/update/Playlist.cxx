@@ -39,6 +39,9 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 		if (!song)
 			break;
 
+		if (song->GetURI().empty())
+			song->SetURI(std::string(directory.GetName()));
+
 		auto db_song = std::make_unique<Song>(std::move(*song),
 						      directory);
 		const bool is_absolute =
@@ -87,9 +90,16 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 {
 	assert(plugin.open_stream || plugin.open_uri);
 
-	Directory *directory =
-		LockMakeVirtualDirectoryIfModified(parent, name, info,
-						   DEVICE_PLAYLIST);
+	Directory *directory;
+	{
+		const ScopeDatabaseLock protect;
+		if (auto *existing = parent.FindChild(name);
+		    existing != nullptr && !existing->IsPlaylist())
+			return false;
+
+		directory = MakeVirtualDirectoryIfModified(parent, name, info,
+						  DEVICE_PLAYLIST);
+	}
 	if (directory == nullptr)
 		/* not modified */
 		return true;
@@ -139,17 +149,32 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 bool
 UpdateWalk::UpdatePlaylistFile(Directory &directory,
 			       std::string_view name, std::string_view suffix,
-			       const StorageFileInfo &info) noexcept
+			       const StorageFileInfo &info,
+			       bool song_file) noexcept
 {
 	bool supported = false;
+	bool as_directory = false;
 	for (const auto &plugin : GetEnabledPlaylistPlugins()) {
 		if (!plugin.SupportsSuffix(suffix))
 			continue;
 
 		supported = true;
 		if (GetPlaylistPluginAsFolder(plugin) &&
-		    UpdatePlaylistFile(directory, name, info, plugin))
+		    UpdatePlaylistFile(directory, name, info, plugin)) {
+			as_directory = true;
 			break;
+		}
+	}
+
+	if (song_file && !as_directory) {
+		const ScopeDatabaseLock protect;
+		if (auto *child = directory.FindChild(name);
+		    child != nullptr && child->IsPlaylist()) {
+			editor.DeleteDirectory(child);
+			modified = true;
+		}
+		modified |= directory.playlists.erase(name);
+		return false;
 	}
 
 	if (!supported)
