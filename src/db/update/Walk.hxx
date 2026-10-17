@@ -124,9 +124,9 @@ private:
 #endif
 
 	void UpdatePlaylistFile(Directory &directory,
-				SongEnumerator &contents) noexcept;
+				SongEnumerator &contents);
 
-	void UpdatePlaylistFile(Directory &parent, std::string_view name,
+	bool UpdatePlaylistFile(Directory &parent, std::string_view name,
 				const StorageFileInfo &info,
 				const PlaylistPlugin &plugin) noexcept;
 

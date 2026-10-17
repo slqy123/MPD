@@ -18,7 +18,6 @@
 #include "decoder/Features.h"
 #include "input/InputStream.hxx"
 #include "uri/Extract.hxx"
-#include "util/FilteredContainer.hxx"
 #include "util/MimeType.hxx"
 #include "config/Data.hxx"
 #include "config/Block.hxx"
@@ -49,17 +48,10 @@ static constexpr unsigned n_playlist_plugins =
 	std::size(playlist_plugins) - 1;
 
 /** which plugins have been initialized successfully? */
-static bool playlist_plugins_enabled[n_playlist_plugins];
+bool playlist_plugins_enabled[n_playlist_plugins];
 
 /** which plugins have the "as_folder" option enabled? */
 static bool playlist_plugins_as_folder[n_playlist_plugins];
-
-static inline auto
-GetEnabledPlaylistPlugins() noexcept
-{
-	const auto all = GetAllPlaylistPlugins();
-	return FilteredContainer{all.begin(), all.end(), playlist_plugins_enabled};
-}
 
 void
 playlist_list_global_init(const ConfigData &config)

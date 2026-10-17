@@ -6,6 +6,7 @@
 #include "input/Ptr.hxx"
 #include "thread/Mutex.hxx"
 #include "util/DereferenceIterator.hxx"
+#include "util/FilteredContainer.hxx"
 #include "util/TerminatedArray.hxx"
 
 #include <string_view>
@@ -15,11 +16,19 @@ struct PlaylistPlugin;
 class SongEnumerator;
 
 extern const PlaylistPlugin *const playlist_plugins[];
+extern bool playlist_plugins_enabled[];
 
 static inline auto
 GetAllPlaylistPlugins() noexcept
 {
 	return DereferenceContainerAdapter{TerminatedArray<const PlaylistPlugin *const, nullptr>{playlist_plugins}};
+}
+
+static inline auto
+GetEnabledPlaylistPlugins() noexcept
+{
+	const auto all = GetAllPlaylistPlugins();
+	return FilteredContainer{all.begin(), all.end(), playlist_plugins_enabled};
 }
 
 /**
