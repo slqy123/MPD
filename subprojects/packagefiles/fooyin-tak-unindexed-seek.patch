@@ -1,0 +1,107 @@
+diff --git i/src/lib.rs w/src/lib.rs
+index 68af5a7..bb4081c 100644
+--- i/src/lib.rs
++++ w/src/lib.rs
+@@ -463,6 +463,58 @@ impl<R: Read> Decoder<R> {
+         }
+     }
+ 
++    // For a distant unindexed seek, use frame numbers to bracket the target.
++    // Estimated byte positions are only probes: only CRC-checked headers may
++    // become anchors. Leave nearby seeks and the final gap to the usual scan.
++    fn probe_unindexed(&mut self, frame: u32, mut low: u32, mut start: u64) -> Result<(u32, u64)> {
++        let upper = self
++            .offsets
++            .range(frame..)
++            .next()
++            .map(|(&n, &pos)| (u64::from(n), pos));
++        let Some((mut high, mut end)) = upper.or_else(|| {
++            let frames = self
++                .info()
++                .total_samples
++                .div_ceil(u64::from(self.format.frame_samples));
++            self.data_end.map(|end| (frames, end))
++        }) else {
++            return Ok((low, start));
++        };
++
++        for _ in 0..24 {
++            if frame - low < 8 || high <= u64::from(frame) || end <= start + 64 {
++                break;
++            }
++            let span = end - start;
++            let estimate =
++                u128::from(span) * u128::from(frame - low) / u128::from(high - u64::from(low));
++            // Ensure progress even if the compression ratio changes abruptly.
++            let probe = start + (estimate as u64).clamp(span / 16, span - span / 16);
++            self.input.seek_to(probe)?;
++            let budget = (end - probe).min(256 * 1024);
++            let (offset, header) = match self.scan_header(0, Some(budget)) {
++                Ok(Some(found)) => found,
++                Err(Error::Io(error)) => return Err(Error::Io(error)),
++                // A probe can land inside trailing tags, a long frame, or data
++                // outside the eventual seek path. Resume from the verified low.
++                _ => break,
++            };
++            if header.number <= low || u64::from(header.number) >= high || offset >= end {
++                break;
++            }
++            self.index(header.number, offset);
++            if header.number <= frame {
++                low = header.number;
++                start = offset;
++            } else {
++                high = u64::from(header.number);
++                end = offset;
++            }
++        }
++        Ok((low, start))
++    }
++
+     // Returns the first available frame at or after the requested one. A gap
+     // is only accepted by load_frame in explicitly selected recovery modes.
+     fn locate(&mut self, frame: u32) -> Result<Option<u32>> {
+@@ -507,6 +559,12 @@ impl<R: Read> Decoder<R> {
+                 }
+             }
+         }
++        if frame - known >= 8
++            && self.seek_table.is_empty()
++            && self.options.recovery == RecoveryMode::Strict
++        {
++            (known, start) = self.probe_unindexed(frame, known, start)?;
++        }
+         self.input.seek_to(start)?;
+         if known == frame {
+             self.next_frame = Some(frame);
+diff --git i/tests/features.rs w/tests/features.rs
+index 041c0cf..6f8998b 100644
+--- i/tests/features.rs
++++ w/tests/features.rs
+@@ -565,6 +565,26 @@ fn original_tak_1_seek_table_matches_crc_headers_and_accelerates_seeks() {
+     assert!(all(&mut decoder).unwrap().iter().all(|&n| n == 0));
+ }
+ 
++#[test]
++fn distant_seek_without_table_bounds_reads_and_preserves_pcm() {
++    let data = without(include_bytes!("fixtures/legacy-seektable.tak"), &[2]);
++    let read = Rc::new(Cell::new(0));
++    let mut decoder = Decoder::new(Meter {
++        data: Cursor::new(data.clone()),
++        read: read.clone(),
++    })
++    .unwrap();
++    for sample in [745123, 210031, 799995] {
++        read.set(0);
++        decoder.seek(sample).unwrap();
++        let mut pcm = [1; 32];
++        let n = decoder.read_samples(&mut pcm).unwrap();
++        assert_eq!(n, pcm.len().min(800000 - sample as usize));
++        assert!(pcm[..n].iter().all(|&x| x == 0));
++        assert!(read.get() < data.len() * 8, "read {} bytes", read.get());
++    }
++}
++
+ #[test]
+ fn malformed_seek_table_bounds_and_pointed_headers_are_checked() {
+     let original = include_bytes!("fixtures/legacy-seektable.tak");
