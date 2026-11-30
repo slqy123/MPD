@@ -157,10 +157,9 @@ CueParser::Commit() noexcept
 }
 
 /**
- * The maximum number of tracks in a CUE sheet (the track numbers
- * range from 1 to 99).
+ * Limit the number of audio tracks per CUE sheet to bound memory use.
  */
-static constexpr unsigned MAX_CUE_TRACKS = 99;
+static constexpr unsigned MAX_CUE_TRACKS = 999;
 
 void
 CueParser::Feed(std::string_view src) noexcept
