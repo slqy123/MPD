@@ -168,11 +168,7 @@ private:
 						      unsigned virtual_device) noexcept;
 
 	Directory *DirectoryMakeChildChecked(Directory &parent,
-					     const char *uri_utf8,
 					     std::string_view name_utf8) noexcept;
-
-	Directory *DirectoryMakeUriParentChecked(Directory &root,
-						 std::string_view uri) noexcept;
 
 	void UpdateUri(Directory &root, const char *uri) noexcept;
 };
