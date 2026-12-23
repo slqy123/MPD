@@ -228,12 +228,9 @@ UpdateWalk::UpdateRegularFile(Directory &directory,
 	if (HasUtf8CueSibling(storage, directory, name))
 		return false;
 
-	const bool song_file = UpdateSongFile(directory, name, suffix, info);
-	if (!song_file && UpdateArchiveFile(directory, name, suffix, info))
-		return true;
-
-	return UpdatePlaylistFile(directory, name, suffix, info, song_file) ||
-		song_file;
+	return UpdateSongFile(directory, name, suffix, info) ||
+		UpdateArchiveFile(directory, name, suffix, info) ||
+		UpdatePlaylistFile(directory, name, suffix, info, nullptr);
 }
 
 void
@@ -504,18 +501,32 @@ try {
 
 	const char *name = remaining.data();
 
-	if (SkipSymlink(parent, name)) {
-		modified |= editor.DeleteNameIn(*parent, name);
-		return;
-	}
-
 	StorageFileInfo info;
-	if (!GetInfo(storage, uri, info)) {
+	const bool exists = !SkipSymlink(parent, name) && GetInfo(storage, uri, info);
+	if (exists)
+		UpdateDirectoryChild(*parent, exclude_lists.front(), name, info);
+	else
 		modified |= editor.DeleteNameIn(*parent, name);
-		return;
-	}
 
-	UpdateDirectoryChild(*parent, exclude_lists.front(), name, info);
+	/* A file-only update bypasses the parent directory's mark/sweep.
+	   Reconcile the other spelling when a UTF-8 sidecar comes or goes. */
+	if (RemoveSuffix(remaining, ".utf8.cue"sv)) {
+		std::string plain{remaining};
+		plain += ".cue";
+		if (plain.ends_with(".utf8.cue"sv))
+			return;
+
+		if (exists && info.IsRegular()) {
+			const ScopeDatabaseLock protect;
+			if (auto *old = parent->FindChild(plain);
+			    old != nullptr && old->IsPlaylist()) {
+				editor.DeleteDirectory(old);
+				modified = true;
+			}
+			modified |= parent->playlists.erase(plain);
+		} else if (!exists && directory_child_is_regular(storage, *parent, plain))
+			UpdateUri(root, PathTraitsUTF8::Build(parent->GetPath(), plain).c_str());
+	}
 } catch (...) {
 	LogError(std::current_exception());
 }
@@ -552,7 +563,10 @@ UpdateWalk::Walk(Directory &root, const char *path, bool discard) noexcept
 	{
 		const ScopeDatabaseLock protect;
 		root.ClearInPlaylist();
-		PurgeDanglingFromPlaylists(root);
+		root.ResolvePlaylistTargets([this](Song &song){
+			editor.DeleteSong(song.parent, &song);
+			modified = true;
+		});
 	}
 
 	return modified;

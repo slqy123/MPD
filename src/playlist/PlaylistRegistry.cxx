@@ -34,12 +34,13 @@ constinit const PlaylistPlugin *const playlist_plugins[] = {
 	&asx_playlist_plugin,
 	&rss_playlist_plugin,
 #endif
-#ifdef ENABLE_FLAC
-	&flac_playlist_plugin,
-#endif
 #ifdef ENABLE_CUE
 	&cue_playlist_plugin,
+	/* Prefer textual CUESHEET tags, which can include track titles. */
 	&embcue_playlist_plugin,
+#endif
+#ifdef ENABLE_FLAC
+	&flac_playlist_plugin,
 #endif
 	nullptr
 };

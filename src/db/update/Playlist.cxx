@@ -13,25 +13,24 @@
 #include "input/WaitReady.hxx"
 #include "playlist/PlaylistPlugin.hxx"
 #include "playlist/PlaylistRegistry.hxx"
-#include "playlist/PlaylistStream.hxx"
 #include "playlist/SongEnumerator.hxx"
 #include "storage/FileInfo.hxx"
 #include "storage/StorageInterface.hxx"
 #include "fs/Traits.hxx"
 #include "fs/AllocatedPath.hxx"
 #include "uri/Util.hxx"
+#include "util/StringCompare.hxx"
 #include "Log.hxx"
 
 #include <fmt/format.h>
 
 using std::string_view_literals::operator""sv;
 
-using std::string_view_literals::operator""sv;
-
-inline void
+inline bool
 UpdateWalk::UpdatePlaylistFile(Directory &directory,
-			       SongEnumerator &contents)
+			       SongEnumerator &contents, const Song *source)
 {
+	const bool cue = StringEndsWithIgnoreCase(directory.GetName(), ".cue"sv);
 	unsigned track = 0;
 
 	while (true) {
@@ -39,8 +38,22 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 		if (!song)
 			break;
 
-		if (song->GetURI().empty())
-			song->SetURI(std::string(directory.GetName()));
+		if (source != nullptr) {
+			/* The tag's FILE may still name the original CD image.
+			   Native FLAC cues don't supply a URI at all. */
+			song->SetURI(source->filename);
+			const auto start = song->GetStartTime();
+			const auto end = song->GetEndTime();
+			const auto duration = source->tag.duration;
+			if ((track > 0 && start <= directory.songs.back().start_time) ||
+			    (end.IsPositive() && end <= start) ||
+			    (duration.IsPositive() && start >= SongTime(duration))) {
+				FmtWarning(update_domain, "Invalid embedded CUE range in {} at track {}",
+					   directory.GetPath(), track + 1);
+				return false;
+			}
+		} else if (song->GetURI().empty())
+			continue;
 
 		auto db_song = std::make_unique<Song>(std::move(*song),
 						      directory);
@@ -66,14 +79,30 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 			if (relative.data() == nullptr ||
 			    !UriIsCanonicalRelativePath(relative))
 				continue;
+
+			/* Resolve local CUE entries through the same database
+			   target path as relative entries. */
+			if (cue) {
+				for (unsigned i = GetDepth(directory); i > 0; --i)
+					db_song->target += "../";
+				db_song->target += relative;
+			} else
+				db_song->target = std::move(db_song->filename);
+		} else if (is_absolute)
+			db_song->target = std::move(db_song->filename);
+		else
+			db_song->target = fmt::format("../{}"sv, db_song->filename);
+
+		if (cue && track > 0) {
+			const auto &previous = directory.songs.back();
+			if (previous.target == db_song->target &&
+			    previous.start_time >= db_song->start_time) {
+				FmtWarning(update_domain, "Non-increasing CUE index in {} at track {}",
+					   directory.GetPath(), track + 1);
+				return false;
+			}
 		}
 
-		db_song->target = is_absolute
-			? std::move(db_song->filename)
-			/* prepend "../" to relative paths to go from
-			   the virtual directory (DEVICE_PLAYLIST) to
-			   the containing directory */
-			: fmt::format("../{}"sv, db_song->filename);
 		db_song->filename = fmt::format("track{:04}", ++track);
 
 		{
@@ -81,12 +110,14 @@ UpdateWalk::UpdatePlaylistFile(Directory &directory,
 			directory.AddSong(std::move(db_song));
 		}
 	}
+
+	return track != 0;
 }
 
 inline bool
 UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 			       const StorageFileInfo &info,
-			       const PlaylistPlugin &plugin) noexcept
+			       const PlaylistPlugin &plugin, const Song *source)
 {
 	assert(plugin.open_stream || plugin.open_uri);
 
@@ -128,9 +159,7 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 			return false;
 		}
 
-		UpdatePlaylistFile(*directory, *e);
-
-		if (directory->IsEmpty()) {
+		if (!UpdatePlaylistFile(*directory, *e, source)) {
 			editor.LockDeleteDirectory(directory);
 			return false;
 		}
@@ -138,83 +167,94 @@ UpdateWalk::UpdatePlaylistFile(Directory &parent, std::string_view name,
 		modified = true;
 		return true;
 	} catch (...) {
-		FmtError(update_domain,
-			 "Failed to scan playlist {:?}: {}",
-			 path, std::current_exception());
 		editor.LockDeleteDirectory(directory);
-		return false;
+		throw;
 	}
+}
+
+/* Stable bits stored with the song.  A config change invalidates both
+   positive and negative results, independently of the plugin build order. */
+static unsigned
+CueReader(const PlaylistPlugin &plugin) noexcept
+{
+	if (plugin.name == "embcue"sv)
+		return 1;
+	if (plugin.name == "flac"sv)
+		return 2;
+
+	return 0;
 }
 
 bool
 UpdateWalk::UpdatePlaylistFile(Directory &directory,
 			       std::string_view name, std::string_view suffix,
 			       const StorageFileInfo &info,
-			       bool song_file) noexcept
-{
+			       Song *source) noexcept
+try {
+	unsigned readers = 0;
+	if (source != nullptr) {
+		for (const auto &plugin : GetEnabledPlaylistPlugins())
+			if (plugin.SupportsSuffix(suffix) && GetPlaylistPluginAsFolder(plugin))
+				readers |= CueReader(plugin);
+
+		const ScopeDatabaseLock protect;
+		auto *child = directory.FindChild(name);
+		if (child != nullptr && !child->IsPlaylist())
+			return false;
+
+		if (child == nullptr && readers == source->cue_scan && !walk_discard)
+			return false; // cached absence
+
+		if (child != nullptr && readers != 0 &&
+		    readers == source->cue_scan && !walk_discard) {
+			child->mark = true;
+			modified |= directory.playlists.UpdateOrInsert(PlaylistInfo{name, child->mtime});
+			return true;
+		}
+
+		/* The old directory may be from a different plugin even
+		   when the file's mtime hasn't changed. */
+		if (child != nullptr) {
+			editor.DeleteDirectory(child);
+			modified = true;
+		}
+		modified |= directory.playlists.erase(name);
+		modified |= source->cue_scan != 0;
+		source->cue_scan = 0;
+		if (readers == 0)
+			return false;
+	}
+
 	bool supported = false;
 	bool as_directory = false;
 	for (const auto &plugin : GetEnabledPlaylistPlugins()) {
-		if (!plugin.SupportsSuffix(suffix))
+		if (!plugin.SupportsSuffix(suffix) ||
+		    (source != nullptr && !(readers & CueReader(plugin))))
 			continue;
 
 		supported = true;
 		if (GetPlaylistPluginAsFolder(plugin) &&
-		    UpdatePlaylistFile(directory, name, info, plugin)) {
+		    UpdatePlaylistFile(directory, name, info, plugin, source)) {
 			as_directory = true;
 			break;
 		}
 	}
 
-	if (song_file && !as_directory) {
-		const ScopeDatabaseLock protect;
-		if (auto *child = directory.FindChild(name);
-		    child != nullptr && child->IsPlaylist()) {
-			editor.DeleteDirectory(child);
-			modified = true;
-		}
-		modified |= directory.playlists.erase(name);
-		return false;
+	const ScopeDatabaseLock protect;
+	if (source != nullptr) {
+		source->cue_scan = readers;
+		modified = true;
+		if (!as_directory)
+			return false;
 	}
 
 	if (!supported)
 		return false;
 
-	PlaylistInfo pi(name, info.mtime);
-
-	const ScopeDatabaseLock protect;
-	if (directory.playlists.UpdateOrInsert(std::move(pi)))
-		modified = true;
-
+	modified |= directory.playlists.UpdateOrInsert(PlaylistInfo{name, info.mtime});
 	return true;
-}
-
-void
-UpdateWalk::PurgeDanglingFromPlaylists(Directory &directory) noexcept
-{
-	/* recurse */
-	for (Directory &child : directory.children)
-		PurgeDanglingFromPlaylists(child);
-
-	if (!directory.IsPlaylist())
-		/* this check is only for virtual directories
-		   representing a playlist file */
-		return;
-
-	directory.ForEachSongSafe([&](Song &song){
-		if (!song.target.empty() &&
-		    !PathTraitsUTF8::IsAbsoluteOrHasScheme(song.target)) {
-			Song *target = directory.LookupTargetSong(song.target);
-			if (target == nullptr) {
-				/* the target does not exist: remove
-				   the virtual song */
-				editor.DeleteSong(directory, &song);
-				modified = true;
-			} else {
-				/* the target exists: mark it (for
-				   option "hide_playlist_targets") */
-				target->in_playlist = true;
-			}
-		}
-	});
+} catch (...) {
+	FmtError(update_domain, "Failed to scan playlist {}/{}: {}",
+		 directory.GetPath(), name, std::current_exception());
+	return false;
 }

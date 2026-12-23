@@ -49,6 +49,9 @@ song_save(BufferedOutputStream &os, const Song &song)
 	if (song.audio_format.IsDefined())
 		os.Fmt("Format: {}\n", song.audio_format);
 
+	if (song.cue_scan != 0)
+		os.Fmt("CueScan: {}\n", song.cue_scan);
+
 	if (song.in_playlist)
 		os.Write("InPlaylist: yes\n");
 
@@ -83,7 +86,7 @@ song_save(BufferedOutputStream &os, const DetachedSong &song)
 
 DetachedSong
 song_load(LineReader &file, const char *uri,
-	  std::string *target_r, bool *in_playlist_r)
+	  std::string *target_r, bool *in_playlist_r, unsigned *cue_scan_r)
 {
 	DetachedSong song(uri);
 
@@ -130,6 +133,9 @@ song_load(LineReader &file, const char *uri,
 
 			song.SetStartTime(SongTime::FromMS(start_ms));
 			song.SetEndTime(SongTime::FromMS(end_ms));
+		} else if (StringIsEqual(line, "CueScan")) {
+			if (cue_scan_r != nullptr)
+				*cue_scan_r = ParseUnsigned(value);
 		} else if (StringIsEqual(line, "InPlaylist")) {
 			if (in_playlist_r != nullptr)
 				*in_playlist_r = StringIsEqual(value, "yes");

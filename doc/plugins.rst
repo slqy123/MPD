@@ -1645,7 +1645,16 @@ Reads :file:`.cue` files.
 
 embcue
 ------
-Reads CUE sheets from the ``CUESHEET`` tag of song files.
+Reads CUE sheets from the ``CUESHEET`` tag of song files, including
+TAK and FLAC.  To index the tracks, set ``as_directory`` to ``yes``
+in the ``embcue`` playlist plugin block and update the affected albums.
+
+A sidecar CUE referencing the same audio file takes precedence, even
+when it has a different basename or is in another directory.  Removing
+the sidecar and updating its directory reveals the embedded tracks.
+The simple database caches the result of probing each file, including
+files without embedded cues.  An update checks the file modification
+time and enabled readers.  Use ``rescan`` to force a new probe.
 
 .. list-table::
    :widths: 20 80
@@ -1677,8 +1686,10 @@ Reads the cuesheet metablock from a FLAC file.
      - Description
    * - **as_directory yes|no**
      - Exposes tracks as a virtual directory in the database.  Disabled
-       by default.  If also enabled for ``embcue``, this plugin is tried
-       first.
+       by default.  If both plugins are enabled as directories, the
+       text sheet from ``embcue`` takes precedence to preserve per-track
+       tags. The native FLAC block supplies timings when the text sheet
+       yields no usable tracks.
 
 pls
 ---

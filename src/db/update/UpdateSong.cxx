@@ -64,6 +64,7 @@ try {
 			return;
 		}
 
+		song = new_song.get();
 		new_song->mark = true;
 		new_song->added = std::chrono::system_clock::now();
 
@@ -79,18 +80,20 @@ try {
 		   walk_discard) {
 		FmtNotice(update_domain, "updating {}/{}",
 			  directory.GetPath(), name);
-		if (song->UpdateFile(storage, info))
-			song->mark = true;
-		else
+		modified = true;
+		if (!song->UpdateFile(storage, info)) {
 			FmtDebug(update_domain,
 				 "deleting unrecognized file {}/{}",
 				 directory.GetPath(), name);
-
-		modified = true;
+			return;
+		}
+		song->mark = true;
 	} else {
 		/* not modified */
 		song->mark = true;
 	}
+
+	UpdatePlaylistFile(directory, name, suffix, info, song);
 } catch (...) {
 	FmtError(update_domain,
 		 "error reading file {}/{}: {}",

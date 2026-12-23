@@ -105,6 +105,8 @@ Song::Export() const noexcept
 		   file) */
 		TagBuilder builder(tag);
 		builder.Complement(target_song->tag);
+		/* A virtual track is not itself an embedded playlist. */
+		builder.SetHasPlaylist(false);
 		merged_tag = builder.Commit();
 	}
 

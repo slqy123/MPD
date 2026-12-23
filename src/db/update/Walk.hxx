@@ -12,6 +12,7 @@
 
 struct StorageFileInfo;
 struct Directory;
+struct Song;
 struct ArchivePlugin;
 struct PlaylistPlugin;
 class SongEnumerator;
@@ -79,15 +80,6 @@ private:
 
 	void PurgeDeletedFromDirectory(Directory &directory) noexcept;
 
-	/**
-	 * Remove all virtual songs inside playlists whose "target"
-	 * field points to a non-existing song file.
-	 *
-	 * It also looks up all target songs and sets their
-	 * "in_playlist" field.
-	 */
-	void PurgeDanglingFromPlaylists(Directory &directory) noexcept;
-
 	void UpdateSongFile2(Directory &directory,
 			     std::string_view name, std::string_view suffix,
 			     const StorageFileInfo &info) noexcept;
@@ -123,17 +115,17 @@ private:
 	}
 #endif
 
-	void UpdatePlaylistFile(Directory &directory,
-				SongEnumerator &contents);
+	bool UpdatePlaylistFile(Directory &directory,
+				SongEnumerator &contents, const Song *source);
 
 	bool UpdatePlaylistFile(Directory &parent, std::string_view name,
 				const StorageFileInfo &info,
-				const PlaylistPlugin &plugin) noexcept;
+				const PlaylistPlugin &plugin, const Song *source);
 
 	bool UpdatePlaylistFile(Directory &directory,
 				std::string_view name, std::string_view suffix,
 				const StorageFileInfo &info,
-				bool song_file) noexcept;
+				Song *source) noexcept;
 
 	bool UpdateRegularFile(Directory &directory,
 			       const char *name, const StorageFileInfo &info) noexcept;

@@ -81,6 +81,11 @@ struct Directory : IntrusiveListHook<> {
 	 */
 	bool mark;
 
+	/** An external CUE references this embedded playlist's source.
+	 * Keep the directory cached so removing the sidecar can reveal it
+	 * even when the update did not visit the source directory. */
+	bool hidden_by_cue = false;
+
 public:
 	Directory(std::string &&_path_utf8, Directory *_parent) noexcept;
 	~Directory() noexcept;
@@ -270,6 +275,9 @@ public:
 	 * Caller must lock the #db_mutex.
 	 */
 	void ClearInPlaylist() noexcept;
+
+	/** Resolve references after the whole tree is available. */
+	void ResolvePlaylistTargets(const std::function<void(Song &)> &on_dangling) noexcept;
 
 	/**
 	 * Caller must lock the #db_mutex.
