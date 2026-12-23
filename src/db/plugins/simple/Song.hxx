@@ -86,6 +86,10 @@ struct Song : IntrusiveListHook<> {
 	 */
 	bool in_playlist = false;
 
+	/** Embedded readers checked at this mtime, including negative results.
+	 * The resulting tracks, if any, live in the same-named child. */
+	unsigned cue_scan = 0;
+
 	/**
 	 * This field is used by the database update to check whether
 	 * an item has disappeared.

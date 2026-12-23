@@ -159,13 +159,15 @@ directory_load(LineReader &file, Directory &directory)
 
 			std::string target;
 			bool in_playlist = false;
+			unsigned cue_scan = 0;
 			auto detached_song = song_load(file, name,
-						       &target, &in_playlist);
+						       &target, &in_playlist, &cue_scan);
 
 			auto song = std::make_unique<Song>(std::move(detached_song),
 							   directory);
 			song->target = std::move(target);
 			song->in_playlist = in_playlist;
+			song->cue_scan = cue_scan;
 
 			if (!songs.emplace(song->filename).second)
 				throw FmtRuntimeError("Duplicate song {:?}",

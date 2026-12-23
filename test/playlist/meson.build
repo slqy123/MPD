@@ -34,3 +34,15 @@ test(
     ],
   ),
 )
+
+if enable_database and get_option('cue') and flac_dep.found() and is_linux and not meson.is_cross_build()
+  flac_tool = find_program('flac', required: false)
+  metaflac_tool = find_program('metaflac', required: false)
+  if flac_tool.found() and metaflac_tool.found()
+    test(
+      'TestEmbeddedCue',
+      find_program('python3'),
+      args: [files('TestEmbeddedCue.py'), mpd, flac_tool.full_path(), metaflac_tool.full_path()],
+    )
+  endif
+endif

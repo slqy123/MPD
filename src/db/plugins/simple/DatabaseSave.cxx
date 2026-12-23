@@ -4,6 +4,7 @@
 #include "DatabaseSave.hxx"
 #include "db/DatabaseLock.hxx"
 #include "DirectorySave.hxx"
+#include "Directory.hxx"
 #include "lib/fmt/RuntimeError.hxx"
 #include "io/BufferedOutputStream.hxx"
 #include "io/LineReader.hxx"
@@ -122,4 +123,6 @@ db_load_internal(LineReader &file, Directory &music_root,
 
 	const ScopeDatabaseLock protect;
 	directory_load(file, music_root);
+	/* Sidecar precedence is derived, not stored in the database. */
+	music_root.ResolvePlaylistTargets({});
 }

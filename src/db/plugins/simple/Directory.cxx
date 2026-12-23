@@ -99,6 +99,8 @@ Directory::FindChild(std::string_view name) const noexcept
 Song *
 Directory::LookupTargetSong(std::string_view target) noexcept
 {
+	while (SkipPrefix(target, "./"sv))
+		;
 	if (SkipPrefix(target, "../"sv)) {
 		if (parent == nullptr)
 			return nullptr;
@@ -106,11 +108,11 @@ Directory::LookupTargetSong(std::string_view target) noexcept
 		return parent->LookupTargetSong(target);
 	}
 
-	const auto [path, name] = SplitLast(target, '/');
+	const auto [parent_path, name] = SplitLast(target, '/');
 	if (name.data() == nullptr)
-		return FindSong(path);
+		return FindSong(parent_path);
 
-	const auto lr = LookupDirectory(path);
+	const auto lr = LookupDirectory(parent_path);
 	if (!lr.rest.empty())
 		return nullptr;
 
@@ -122,11 +124,47 @@ Directory::ClearInPlaylist() noexcept
 {
 	assert(holding_db_lock());
 
+	hidden_by_cue = false;
 	for (auto &child : children)
 		child.ClearInPlaylist();
 
 	for (auto &song : songs)
 		song.in_playlist = false;
+}
+
+void
+Directory::ResolvePlaylistTargets(const std::function<void(Song &)> &on_dangling) noexcept
+{
+	assert(holding_db_lock());
+
+	for (auto &child : children)
+		child.ResolvePlaylistTargets(on_dangling);
+
+	if (!IsPlaylist())
+		return;
+
+	const bool cue = StringEndsWithIgnoreCase(GetName(), ".cue"sv);
+	ForEachSongSafe([&](Song &song){
+		if (song.target.empty() ||
+		    PathTraitsUTF8::IsAbsoluteOrHasScheme(song.target))
+			return;
+
+		auto *target = LookupTargetSong(song.target);
+		if (target == nullptr) {
+			if (on_dangling)
+				on_dangling(song);
+			return;
+		}
+
+		target->in_playlist = true;
+		if (cue) {
+			/* A cue may have an unrelated basename, point into a
+			   sibling directory, or cover more than one disc. */
+			auto *embedded = target->parent.FindChild(target->filename);
+			if (embedded != nullptr && embedded->IsPlaylist() && embedded != this)
+				embedded->hidden_by_cue = true;
+		}
+	});
 }
 
 void
@@ -163,7 +201,7 @@ Directory::LookupDirectory(std::string_view _uri) noexcept
 			break;
 
 		Directory *tmp = d->FindChild(name);
-		if (tmp == nullptr)
+		if (tmp == nullptr || tmp->hidden_by_cue)
 			/* not found */
 			break;
 
@@ -262,11 +300,17 @@ Directory::Walk(bool recursive, const SongFilter *filter,
 	}
 
 	if (visit_playlist) {
-		for (const PlaylistInfo &p : playlists)
-			visit_playlist(p, Export());
+		for (const PlaylistInfo &p : playlists) {
+			const auto *child = FindChild(p.name);
+			if (child == nullptr || !child->hidden_by_cue)
+				visit_playlist(p, Export());
+		}
 	}
 
 	for (auto &child : children) {
+		if (child.hidden_by_cue)
+			continue;
+
 		if (visit_directory)
 			visit_directory(child.Export());
 

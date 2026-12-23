@@ -90,6 +90,7 @@ Song::UpdateFile(Storage &storage, const StorageFileInfo &info)
 	   other threads may be reading it */
 	const ScopeDatabaseLock protect;
 	mtime = info.mtime;
+	cue_scan = 0;
 	audio_format = new_audio_format;
 	tag_builder.Commit(tag);
 	return true;
