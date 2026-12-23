@@ -21,7 +21,6 @@
 #include "input/WaitReady.hxx"
 #include "uri/Extract.hxx"
 #include "uri/Util.hxx"
-#include "util/IterableSplitString.hxx"
 #include "util/StringCompare.hxx"
 #include "util/StringSplit.hxx"
 #include "Log.hxx"
@@ -29,6 +28,7 @@
 #include <cassert>
 #include <cerrno>
 #include <exception>
+#include <forward_list>
 #include <memory>
 
 #include <string.h>
@@ -426,7 +426,6 @@ UpdateWalk::UpdateDirectory(Directory &directory,
 
 inline Directory *
 UpdateWalk::DirectoryMakeChildChecked(Directory &parent,
-				      const char *uri_utf8,
 				      std::string_view name_utf8) noexcept
 {
 	Directory *directory;
@@ -442,8 +441,9 @@ UpdateWalk::DirectoryMakeChildChecked(Directory &parent,
 		return directory;
 	}
 
+	const auto uri = PathTraitsUTF8::Build(parent.GetPath(), name_utf8);
 	StorageFileInfo info;
-	if (!GetInfo(storage, uri_utf8, info) ||
+	if (!GetInfo(storage, uri.c_str(), info) ||
 	    FindAncestorLoop(storage, &parent, info.inode, info.device))
 		return nullptr;
 
@@ -465,61 +465,41 @@ UpdateWalk::DirectoryMakeChildChecked(Directory &parent,
 	return directory;
 }
 
-inline Directory *
-UpdateWalk::DirectoryMakeUriParentChecked(Directory &root,
-					  std::string_view uri) noexcept
-{
-	Directory *directory = &root;
-
-	while (true) {
-		auto [name, rest] = Split(uri, '/');
-		if (rest.data() == nullptr)
-			break;
-
-		if (!name.empty()) {
-			directory = DirectoryMakeChildChecked(*directory,
-							      std::string(name).c_str(),
-							      name);
-			if (directory == nullptr)
-				break;
-		}
-
-		uri = rest;
-	}
-
-	return directory;
-}
-
-static void
-LoadExcludeLists(std::forward_list<ExcludeList> &lists,
-		 Storage &storage, const Directory &directory) noexcept
-{
-	assert(!lists.empty());
-
-	if (!directory.IsRoot())
-		LoadExcludeLists(lists, storage, *directory.parent);
-
-	lists.emplace_front();
-	LoadExcludeListOrLog(storage, directory, lists.front());
-}
-
-static auto
-LoadExcludeLists(Storage &storage, const Directory &directory) noexcept
-{
-	std::forward_list<ExcludeList> lists;
-	lists.emplace_front();
-	LoadExcludeLists(lists, storage, directory);
-	return lists;
-}
-
 inline void
 UpdateWalk::UpdateUri(Directory &root, const char *uri) noexcept
 try {
-	Directory *parent = DirectoryMakeUriParentChecked(root, uri);
-	if (parent == nullptr)
-		return;
+	Directory *parent = &root;
 
-	const char *name = PathTraitsUTF8::GetBase(uri);
+	/* Keep each parent list alive while descending, just as the
+	   recursive UpdateDirectory() does for a full scan. */
+	std::forward_list<ExcludeList> exclude_lists(1);
+	LoadExcludeListOrLog(storage, root, exclude_lists.front());
+
+	std::string_view remaining{uri};
+	while (true) {
+		const auto [part, rest] = Split(remaining, '/');
+		if (part.empty())
+			return;
+
+		const auto name_fs = AllocatedPath::FromUTF8(part);
+		if (name_fs.IsNull() || exclude_lists.front().Check(name_fs)) {
+			modified |= editor.DeleteNameIn(*parent, part);
+			return;
+		}
+
+		if (rest.data() == nullptr)
+			break;
+
+		parent = DirectoryMakeChildChecked(*parent, part);
+		if (parent == nullptr)
+			return;
+
+		exclude_lists.emplace_front(exclude_lists.front());
+		LoadExcludeListOrLog(storage, *parent, exclude_lists.front());
+		remaining = rest;
+	}
+
+	const char *name = remaining.data();
 
 	if (SkipSymlink(parent, name)) {
 		modified |= editor.DeleteNameIn(*parent, name);
@@ -532,7 +512,6 @@ try {
 		return;
 	}
 
-	const auto exclude_lists = LoadExcludeLists(storage, *parent);
 	UpdateDirectoryChild(*parent, exclude_lists.front(), name, info);
 } catch (...) {
 	LogError(std::current_exception());
