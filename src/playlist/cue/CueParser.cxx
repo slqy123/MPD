@@ -264,7 +264,7 @@ CueParser::Feed(std::string_view src) noexcept
 		}
 
 		state = TRACK;
-		ignore_index = false;
+		index_state = IndexState::WAITING;
 		current = std::make_unique<DetachedSong>(filename);
 		assert(!current->GetTag().IsDefined());
 
@@ -274,7 +274,7 @@ CueParser::Feed(std::string_view src) noexcept
 	} else if (state == IGNORE_TRACK) {
 		return;
 	} else if (state == TRACK && command == "INDEX"sv) {
-		if (ignore_index)
+		if (index_state == IndexState::DONE)
 			return;
 
 		const auto nr = cue_next_token(src);
@@ -288,6 +288,15 @@ CueParser::Feed(std::string_view src) noexcept
 		int position_ms = cue_parse_position(position);
 		if (position_ms < 0)
 			return;
+
+		/* A separate hidden track before track 01 has its own FILE.
+		   Only keep INDEX 00 as the start when INDEX 01 is in the
+		   same file. */
+		if (index_state == IndexState::FIRST_PREGAP &&
+		    current != nullptr && current->GetURI() == filename) {
+			index_state = IndexState::DONE;
+			return;
+		}
 
 		/* the position refers to the current FILE, so it can
 		   only be the end of a previous song in the same
@@ -304,8 +313,10 @@ CueParser::Feed(std::string_view src) noexcept
 			current->SetStartTime(SongTime::FromMS(position_ms));
 		}
 
-		if (nr != "00"sv || previous == nullptr)
-			ignore_index = true;
+		if (nr != "00"sv)
+			index_state = IndexState::DONE;
+		else if (previous == nullptr)
+			index_state = IndexState::FIRST_PREGAP;
 	}
 }
 
