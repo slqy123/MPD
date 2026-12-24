@@ -17,8 +17,23 @@
 #include "Partition.hxx"
 #include "Instance.hxx"
 #include "PlaylistError.hxx"
+#include "protocol/Verify.hxx"
 #include <fmt/format.h>
 #include "client/Response.hxx"
+
+#include <stdexcept>
+
+static std::unique_ptr<DetachedSong>
+NextPrintableSong(SongEnumerator &e)
+{
+	auto song = e.NextSong();
+	/* An unresolved playlist entry may be printed verbatim, including
+	   file names from a CUE sheet in a legacy encoding. */
+	if (song && !VerifyStringUTF8(song->GetURI()))
+		throw std::runtime_error("Invalid UTF-8 in playlist URI");
+
+	return song;
+}
 
 static void
 playlist_provider_print(Response &r,
@@ -34,7 +49,7 @@ playlist_provider_print(Response &r,
 	std::unique_ptr<DetachedSong> song;
 
 	for (unsigned i = 0;
-	     i < end_index && (song = e.NextSong()) != nullptr;
+	     i < end_index && (song = NextPrintableSong(e)) != nullptr;
 	     ++i) {
 		if (i < start_index) {
 			/* skip songs before the start index */
@@ -69,7 +84,7 @@ playlist_provider_search_print(Response &r,
 	unsigned n = end_index - start_index;
 	unsigned position = 0;
 
-	while ((song = e.NextSong()) != nullptr) {
+	while ((song = NextPrintableSong(e)) != nullptr) {
 		const bool detail = playlist_check_translate_song(*song, base_uri,
 								  loader);
 		if (!filter->Match(static_cast<LightSong>(*song))) {

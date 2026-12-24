@@ -212,3 +212,16 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("rescan album/disc.flac")
         rows = command("listallinfo album/disc.flac")
         assert not titles(rows) and "Range: 3.000-6.000" in rows, rows
+
+        # A legacy-encoded FILE name must produce a protocol error and
+        # leave the connection usable for the next command.
+        invalid = sidecars / "legacy.cue"
+        invalid.write_bytes(cue("Legacy", "n°1.flac").encode("cp1252"))
+        for request in ("listplaylist", "listplaylistinfo"):
+            try:
+                command(f"{request} cues/legacy.cue")
+            except RuntimeError as exc:
+                assert "Invalid UTF-8 in playlist URI" in str(exc), exc
+            else:
+                raise AssertionError("Invalid playlist URI accepted")
+            command("ping")
