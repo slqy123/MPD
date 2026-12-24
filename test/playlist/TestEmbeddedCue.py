@@ -245,3 +245,21 @@ with tempfile.TemporaryDirectory() as tmp:
         log = (root / "log").read_text()
         assert "Skipping invalid UTF-8" in log and "bad-" in log, log
         assert "file: album/plain.flac" in command("listallinfo")
+
+
+# Removing a playlist without any tracks must still save the database.
+for update in ("update cues/empty.cue", "update cues"):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        sidecars = root / "music" / "cues"
+        sidecars.mkdir(parents=True)
+        (sidecars / "empty.cue").touch()
+        playlist = "playlist: cues/empty.cue"
+        with server(root) as (command, wait):
+            assert playlist in command("listallinfo")
+            (sidecars / ".mpdignore").write_text("empty.cue\n")
+            wait(update)
+            assert playlist not in command("listallinfo")
+
+        with server(root) as (command, wait):
+            assert playlist not in command("listallinfo")
