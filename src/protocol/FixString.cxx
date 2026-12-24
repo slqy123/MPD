@@ -109,15 +109,18 @@ IsSafe(std::string_view s) noexcept
 }
 
 AllocatedArray<char>
-FixStringUTF8(std::string_view p) noexcept
+FixStringUTF8(std::string_view p, bool *invalid_utf8) noexcept
 {
 	if (IsSafe(p))
 		/* optimistic optimization for the common case */
 		return nullptr;
 
 	auto utf8 = fix_utf8(p);
-	if (utf8 != nullptr)
+	if (utf8 != nullptr) {
+		if (invalid_utf8 != nullptr)
+			*invalid_utf8 = true;
 		p = {utf8.data(), utf8.size()};
+	}
 
 	auto cleared = clear_non_printable(p);
 	if (cleared == nullptr)

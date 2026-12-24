@@ -60,3 +60,15 @@ TEST(TagBuilder, MaxValueLength)
 	EXPECT_EQ(std::string_view{tag.GetValue(TAG_ALBUM)},
 		  std::string_view{album}.substr(0, max - 2));
 }
+
+TEST(TagBuilder, InvalidUTF8)
+{
+	TagBuilder builder;
+	builder.AddItem(TAG_TITLE, "Line\nbreak");
+	EXPECT_FALSE(builder.HadInvalidUTF8());
+	builder.AddItem(TAG_ARTIST, "n\xb0" "1");
+	EXPECT_TRUE(builder.HadInvalidUTF8());
+	const auto tag = builder.Commit();
+	EXPECT_STREQ(tag.GetValue(TAG_ARTIST), "n?1");
+	EXPECT_FALSE(builder.HadInvalidUTF8());
+}

@@ -6,6 +6,8 @@
 #include "db/plugins/simple/Song.hxx"
 #include "db/plugins/simple/Directory.hxx"
 #include "db/DatabaseLock.hxx"
+#include "db/update/UpdateDomain.hxx"
+#include "Log.hxx"
 #include "storage/StorageInterface.hxx"
 #include "storage/FileInfo.hxx"
 #include "input/InputStream.hxx"
@@ -86,6 +88,10 @@ Song::UpdateFile(Storage &storage, const StorageFileInfo &info)
 		return false;
 	}
 
+	if (tag_builder.HadInvalidUTF8())
+		FmtWarning(update_domain,
+			   "Replaced invalid UTF-8 in tags of {:?}", relative_uri);
+
 	/* this Song may already be linked in the database, and
 	   other threads may be reading it */
 	const ScopeDatabaseLock protect;
@@ -130,6 +136,10 @@ Song::UpdateFileInArchive(ArchiveFile &archive) noexcept
 	TagBuilder tag_builder;
 	if (!tag_archive_scan(archive, path_utf8.c_str(), tag_builder))
 		return false;
+
+	if (tag_builder.HadInvalidUTF8())
+		FmtWarning(update_domain,
+			   "Replaced invalid UTF-8 in tags of {:?}", GetURI());
 
 	/* this Song may already be linked in the database, and
 	   other threads may be reading it */
