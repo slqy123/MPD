@@ -217,11 +217,31 @@ with tempfile.TemporaryDirectory() as tmp:
         # leave the connection usable for the next command.
         invalid = sidecars / "legacy.cue"
         invalid.write_bytes(cue("Legacy", "n°1.flac").encode("cp1252"))
+        wait("update cues/legacy.cue")
+        assert "cues/legacy.cue: Invalid UTF-8 on line 1" in (root / "log").read_text()
         for request in ("listplaylist", "listplaylistinfo"):
             try:
                 command(f"{request} cues/legacy.cue")
             except RuntimeError as exc:
-                assert "Invalid UTF-8 in playlist URI" in str(exc), exc
+                assert "Invalid UTF-8 on line 1" in str(exc), exc
             else:
                 raise AssertionError("Invalid playlist URI accepted")
             command("ping")
+
+        # Drop a partially read sheet as a unit, even if earlier tracks
+        # have already been emitted by the parser.
+        invalid.write_bytes(
+            cue("Valid", "../album/plain.flac").encode()
+            + b'  TRACK 03 AUDIO\n    TITLE "n\xb01"\n    INDEX 01 00:04:00\n'
+        )
+        wait("rescan cues/legacy.cue")
+        assert "cues/legacy.cue: Invalid UTF-8 on line 10" in (root / "log").read_text()
+        assert not any("legacy.cue/track" in s for s in command("listallinfo"))
+
+        bad_name = os.fsencode(sidecars) + b"/bad-\xb0.flac"
+        with open(bad_name, "xb"):
+            pass
+        wait("update cues")
+        log = (root / "log").read_text()
+        assert "Skipping invalid UTF-8" in log and "bad-" in log, log
+        assert "file: album/plain.flac" in command("listallinfo")

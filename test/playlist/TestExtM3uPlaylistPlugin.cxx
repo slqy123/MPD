@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 using std::string_view_literals::operator""sv;
 
 static constexpr auto extm3u1 = R"(#EXTM3U
@@ -67,4 +69,29 @@ TEST(PlaylistPlugins, ExtM3u)
 	const auto p = ParsePlaylist("dummy.m3u", extm3u1);
 	ASSERT_TRUE(p);
 	EXPECT_EQ(ToString(*p), expect1);
+}
+
+TEST(PlaylistPlugins, InvalidM3uEncoding)
+{
+	const ConfigData config;
+	ScopePlaylistPluginsInit playlist_plugins_init{config};
+
+	for (const auto contents : {"bad-\xb0.flac\n"sv, "#EXTM3U\nbad-\xb0.flac\n"sv}) {
+		const auto p = ParsePlaylist("dummy.m3u", contents);
+		ASSERT_TRUE(p);
+		EXPECT_THROW((void)ToString(*p), std::runtime_error);
+	}
+}
+
+TEST(PlaylistPlugins, IgnoreM3uCommentEncoding)
+{
+	const ConfigData config;
+	ScopePlaylistPluginsInit playlist_plugins_init{config};
+
+	for (const auto contents : {"# \xb0\ntrack.flac\n"sv,
+				    "#EXTM3U\n# \xb0\ntrack.flac\n"sv}) {
+		const auto p = ParsePlaylist("dummy.m3u", contents);
+		ASSERT_TRUE(p);
+		EXPECT_EQ(ToString(*p), "\nsong_begin: track.flac\nsong_end\n\n"sv);
+	}
 }

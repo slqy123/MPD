@@ -18,8 +18,10 @@
 #include "fs/Traits.hxx"
 #include "fs/AllocatedPath.hxx"
 #include "util/StringCompare.hxx"
+#include "util/UTF8.hxx"
 
 #include <memory>
+#include <stdexcept>
 
 #include <string.h>
 
@@ -83,6 +85,9 @@ embcue_playlist_open_uri(std::string_view uri,
 	if (extract_cuesheet.cuesheet.empty())
 		/* no "CUESHEET" tag found */
 		return nullptr;
+
+	if (!ValidateUTF8(extract_cuesheet.cuesheet))
+		throw std::runtime_error("Invalid UTF-8 in embedded CUE sheet");
 
 	auto playlist = std::make_unique<EmbeddedCuePlaylist>();
 

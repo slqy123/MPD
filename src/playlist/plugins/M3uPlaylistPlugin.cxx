@@ -5,6 +5,7 @@
 #include "../PlaylistPlugin.hxx"
 #include "../SongEnumerator.hxx"
 #include "song/DetachedSong.hxx"
+#include "protocol/Verify.hxx"
 #include "input/TextInputStream.hxx"
 #include "util/StringStrip.hxx"
 
@@ -37,6 +38,9 @@ M3uPlaylist::NextSong()
 
 		line_s = Strip(line_s);
 	} while (line_s[0] == '#' || *line_s == 0);
+
+	if (!VerifyUriUTF8(line_s))
+		throw std::runtime_error("Invalid UTF-8 in playlist URI");
 
 	return std::make_unique<DetachedSong>(line_s);
 }
