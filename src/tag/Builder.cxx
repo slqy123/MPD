@@ -48,6 +48,7 @@ TagBuilder::operator=(const TagBuilder &other) noexcept
 	/* copy all attributes */
 	duration = other.duration;
 	has_playlist = other.has_playlist;
+	invalid_utf8 = other.invalid_utf8;
 
 	RemoveAll();
 
@@ -70,6 +71,7 @@ TagBuilder::operator=(TagBuilder &&other) noexcept
 
 	duration = other.duration;
 	has_playlist = other.has_playlist;
+	swap(invalid_utf8, other.invalid_utf8);
 
 	/* swap the two TagItem lists so we don't need to touch the
 	   tag pool just yet */
@@ -83,6 +85,7 @@ TagBuilder::operator=(Tag &&other) noexcept
 {
 	duration = other.duration;
 	has_playlist = other.has_playlist;
+	invalid_utf8 = false;
 
 	/* move all TagItem pointers from the Tag object; we don't
 	   need to contact the tag pool, because all we do is move
@@ -104,6 +107,7 @@ TagBuilder::Clear() noexcept
 {
 	duration = SignedSongTime::Negative();
 	has_playlist = false;
+	invalid_utf8 = false;
 	RemoveAll();
 }
 
@@ -209,7 +213,7 @@ TagBuilder::AddItemInternal(TagType type, std::string_view value) noexcept
 			return;
 	}
 
-	auto f = FixStringUTF8(value);
+	auto f = FixStringUTF8(value, &invalid_utf8);
 	if (f != nullptr)
 		value = { f.data(), f.size() };
 

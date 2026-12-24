@@ -31,6 +31,9 @@ class TagBuilder {
 	 */
 	bool has_playlist = false;
 
+	/** Set when an incoming tag needed UTF-8 repair. */
+	bool invalid_utf8 = false;
+
 	/** an array of tag items */
 	std::vector<TagItem *> items;
 
@@ -85,6 +88,10 @@ public:
 	[[gnu::pure]]
 	bool IsDefined() const noexcept {
 		return !duration.IsNegative() || has_playlist || !empty();
+	}
+
+	bool HadInvalidUTF8() const noexcept {
+		return invalid_utf8;
 	}
 
 	void Clear() noexcept;

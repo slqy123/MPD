@@ -393,8 +393,12 @@ UpdateWalk::UpdateDirectory(Directory &directory,
 		/* guaranteed by the StorageDirectoryReader API */
 		assert(PathTraitsUTF8::IsValidFilename(name_utf8));
 
-		if (!VerifySeenFilenameUTF8(name_utf8))
+		if (!VerifySeenFilenameUTF8(name_utf8)) {
+			FmtWarning(update_domain,
+				   "Skipping invalid UTF-8 or newline in filename {}/{:?}",
+				   directory.GetPath(), name_utf8);
 			continue;
+		}
 
 		{
 			const auto name_fs = AllocatedPath::FromUTF8(name_utf8);
