@@ -6,10 +6,13 @@
 #include "../SongEnumerator.hxx"
 #include "../cue/CueParser.hxx"
 #include "input/TextInputStream.hxx"
+#include "lib/fmt/RuntimeError.hxx"
+#include "util/UTF8.hxx"
 
 class CuePlaylist final : public SongEnumerator {
 	TextInputStream tis;
 	CueParser parser;
+	unsigned line_number = 0;
 
  public:
 	explicit CuePlaylist(InputStreamPtr &&is)
@@ -34,6 +37,10 @@ CuePlaylist::NextSong()
 
 	const char *line;
 	while ((line = tis.ReadLine()) != nullptr) {
+		++line_number;
+		if (!ValidateUTF8(line))
+			throw FmtRuntimeError("Invalid UTF-8 on line {}", line_number);
+
 		parser.Feed(line);
 		song = parser.Get();
 		if (song != nullptr)
