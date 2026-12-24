@@ -180,3 +180,27 @@ TEST(PlaylistPlugins, Cue)
 		EXPECT_EQ(ToString(*p), expect4);
 	}
 }
+
+TEST(PlaylistPlugins, FirstTrackPregap)
+{
+	const ConfigData config;
+	ScopePlaylistPluginsInit playlist_plugins_init{config};
+
+	const auto separate = ParsePlaylist("separate.cue", R"(FILE "hidden.flac" WAVE
+  TRACK 01 AUDIO
+    INDEX 00 00:00:00
+FILE "01.flac" WAVE
+    INDEX 01 00:00:00
+    INDEX 02 00:02:00
+)"sv);
+	ASSERT_TRUE(separate);
+	EXPECT_EQ(ToString(*separate), "\nsong_begin: 01.flac\nTrack: 01\nsong_end\n\n"sv);
+
+	const auto shared = ParsePlaylist("shared.cue", R"(FILE "disc.flac" WAVE
+  TRACK 01 AUDIO
+    INDEX 00 00:00:00
+    INDEX 01 00:02:00
+)"sv);
+	ASSERT_TRUE(shared);
+	EXPECT_EQ(ToString(*shared), "\nsong_begin: disc.flac\nTrack: 01\nsong_end\n\n"sv);
+}

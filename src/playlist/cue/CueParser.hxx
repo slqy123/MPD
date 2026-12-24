@@ -75,12 +75,9 @@ class CueParser {
 	 */
 	unsigned n_tracks = 0;
 
-	/**
-	 * Ignore "INDEX" lines?  Only up the first one after "00" is
-	 * used.  If there is a pregap (INDEX 00..01), it is assigned
-	 * to the previous song.
-	 */
-	bool ignore_index;
+	/** The first track keeps its pregap only if it shares the file. */
+	enum class IndexState { WAITING, FIRST_PREGAP, DONE };
+	IndexState index_state = IndexState::WAITING;
 
 	/**
 	 * Tracks whether Finish() has been called.  If true, then all
