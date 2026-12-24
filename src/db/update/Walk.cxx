@@ -132,6 +132,7 @@ UpdateWalk::PurgeDeletedFromDirectory(Directory &directory) noexcept
 		if (!i->mark) {
 			const ScopeDatabaseLock protect;
 			i = directory.playlists.erase(i);
+			modified = true;
 		} else
 			++i;
 	}

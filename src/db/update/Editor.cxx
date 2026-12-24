@@ -92,7 +92,7 @@ DatabaseEditor::DeleteNameIn(Directory &parent, std::string_view name)
 		modified = true;
 	}
 
-	parent.playlists.erase(name);
+	modified |= parent.playlists.erase(name);
 
 	return modified;
 }
